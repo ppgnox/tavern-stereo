@@ -12,6 +12,8 @@ local METADATA_PIXELS = 256
 local TITLE_HEIGHT, ARTIST_TOP, ARTIST_HEIGHT = 20, 24, 16
 local HOVER_SECONDS, CLOSE_DELAY = 0.18, 0.25
 local PLAYBACK_CONFIRMATION_SECONDS = 3
+local VOLUME_TRACK_WIDTH, VOLUME_KNOB_SIZE = 72, 9
+local DEFAULT_RESTORE_VOLUME = 50
 local INSET = 14
 local PANEL = { 23 / 255, 19 / 255, 33 / 255, 240 / 255 }
 local BORDER = { 158 / 255, 133 / 255, 87 / 255, 191 / 255 }
@@ -20,7 +22,7 @@ local PAPER = { 245 / 255, 237 / 255, 219 / 255 }
 local MUTED = { 158 / 255, 153 / 255, 171 / 255 }
 local SPOTIFY = { 120 / 255, 189 / 255, 140 / 255 }
 local RESTING_BARS = { 0.72, 0.35, 0.93, 0.48 }
-local GLYPHS = { previous = 0, play = 1, pause = 2, next = 3, grip = 4 }
+local GLYPHS = { previous = 0, play = 1, pause = 2, next = 3, grip = 4, speaker = 5, muted = 6 }
 
 local function clamp(value, minimum, maximum)
     return math.max(minimum, math.min(maximum, value))
@@ -123,9 +125,11 @@ local function makeButton(parent, action, glyphName, tooltip, width)
 
     button.icon = makeGlyph(button, "ARTWORK", glyphName, 21, 21, PAPER)
     button.icon:SetPoint("CENTER", 0, 0)
-    button:SetScript("OnClick", function()
-        if ns.Request then ns.Request(action) end
-    end)
+    if action then
+        button:SetScript("OnClick", function()
+            if ns.Request then ns.Request(action) end
+        end)
+    end
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(self.caption)
@@ -295,9 +299,39 @@ function ns.CreateCard()
     local nextTrack = makeButton(controls, 3, "next", "Next track", 30)
     nextTrack:SetPoint("LEFT", playPause, "RIGHT", 3, 0)
 
+    local volumeControls = CreateFrame("Frame", nil, controls)
+    volumeControls:SetPoint("RIGHT", 0, 0)
+    volumeControls:SetSize(138, 36)
+    volumeControls:Hide()
+    local speaker = makeButton(volumeControls, nil, "speaker", "Mute Spotify", 28)
+    speaker:SetPoint("LEFT", 0, 0)
+    local percentage = makeText(volumeControls, bodyFont, 11, MUTED)
+    percentage:SetPoint("RIGHT", 0, 0)
+    percentage:SetWidth(32)
+    percentage:SetJustifyH("RIGHT")
+
+    local slider = CreateFrame("Frame", "TavernStereoVolumeSlider", volumeControls)
+    slider:SetPoint("LEFT", volumeControls, "LEFT", 31, 0)
+    slider:SetSize(VOLUME_TRACK_WIDTH, 24)
+    local volumeTrack = slider:CreateTexture(nil, "ARTWORK")
+    volumeTrack:SetPoint("CENTER")
+    volumeTrack:SetSize(VOLUME_TRACK_WIDTH, 4)
+    volumeTrack:SetColorTexture(1, 1, 1, 0.09)
+    local volumeFill = slider:CreateTexture(nil, "ARTWORK", nil, 1)
+    volumeFill:SetPoint("LEFT")
+    volumeFill:SetSize(1, 4)
+    volumeFill:SetColorTexture(unpack(GOLD))
+    local volumeKnob = slider:CreateTexture(nil, "OVERLAY")
+    volumeKnob:SetTexture(mediaPath .. "Highlight.tga")
+    volumeKnob:SetVertexColor(unpack(PAPER))
+    volumeKnob:SetSize(VOLUME_KNOB_SIZE, VOLUME_KNOB_SIZE)
+
     local snapshot = {}
     local status = "Start the Tavern Stereo helper"
     local pendingPlayback
+    local pendingVolume, previewVolume, displayedVolume
+    local volumeVisible = false
+    local restoreVolume = DEFAULT_RESTORE_VOLUME
     local openness, equalizer, phase = 0, 0, 0
     local leaveDeadline = 0
     local totalHeight = 97
@@ -308,6 +342,96 @@ function ns.CreateCard()
     local layoutDirty = true
     local barHeights = { 3, 3, 3, 3 }
     local noMotion = reducedMotion()
+
+    local function mixerVolume()
+        local level = snapshot.volume
+        if snapshot.ready and not status and type(level) == "number" and level >= 0 and level <= 100
+            and level == math.floor(level) then
+            return level
+        end
+    end
+
+    local function updateVolume()
+        local actual = mixerVolume()
+        local available = actual ~= nil
+        if available ~= volumeVisible then
+            volumeVisible = available
+            volumeControls:SetShown(available)
+            if not available then hideTooltip(speaker) end
+        end
+        if not available then
+            pendingVolume, previewVolume = nil, nil
+            return
+        end
+
+        if not pendingVolume and actual > 0 then restoreVolume = actual end
+        local level = previewVolume or pendingVolume and pendingVolume.level or actual
+        if level == displayedVolume then return end
+        displayedVolume = level
+        local offset = VOLUME_TRACK_WIDTH * level / 100
+        volumeFill:SetWidth(math.max(0.01, offset))
+        volumeFill:SetShown(level > 0)
+        local margin = VOLUME_KNOB_SIZE / 2
+        volumeKnob:SetPoint("CENTER", slider, "LEFT", clamp(offset, margin, VOLUME_TRACK_WIDTH - margin), 0)
+        percentage:SetText(level .. "%")
+
+        local caption = level == 0 and "Unmute Spotify" or "Mute Spotify"
+        if speaker.caption ~= caption then
+            speaker.caption = caption
+            setGlyph(speaker.icon, level == 0 and "muted" or "speaker")
+            if GameTooltip:IsOwned(speaker) then
+                GameTooltip:SetText(caption)
+                GameTooltip:Show()
+            end
+        end
+    end
+
+    local function requestVolume(level)
+        local actual = mixerVolume()
+        local previousLevel = pendingVolume and pendingVolume.level or actual
+        if actual ~= nil and level ~= previousLevel then
+            local id = ns.RequestVolume and ns.RequestVolume(level)
+            if type(id) == "number" then
+                if level == 0 and previousLevel > 0 then restoreVolume = previousLevel end
+                pendingVolume = { id = id, level = level, expires = GetTime() + PLAYBACK_CONFIRMATION_SECONDS }
+            end
+        end
+        updateVolume()
+    end
+
+    local function readVolumePointer()
+        local left = slider:GetLeft()
+        if not left then return end
+        local cursorX = GetCursorPosition()
+        local fraction = (cursorX / slider:GetEffectiveScale() - left) / VOLUME_TRACK_WIDTH
+        return math.floor(clamp(fraction, 0, 1) * 100 + 0.5)
+    end
+
+    local function endVolumeDrag()
+        if previewVolume == nil then return end
+        local level = readVolumePointer() or previewVolume
+        previewVolume = nil
+        leaveDeadline = GetTime() + CLOSE_DELAY
+        requestVolume(level)
+    end
+
+    slider:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" or not volumeVisible then return end
+        previewVolume = readVolumePointer()
+        updateVolume()
+    end)
+    slider:SetScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then endVolumeDrag() end
+    end)
+    speaker:SetScript("OnClick", function()
+        if not volumeVisible then return end
+        requestVolume(displayedVolume == 0 and restoreVolume or 0)
+    end)
+    frame:HookScript("OnHide", function()
+        if previewVolume == nil then return end
+        previewVolume = nil
+        updateVolume()
+    end)
 
     local function cropArtwork(cardWidth)
         if not artPath then return end
@@ -419,7 +543,12 @@ function ns.CreateCard()
                 updatePlaybackControl()
             end
         end
+        if pendingVolume then
+            local ack = snapshot.ack or 0
+            if ack > 0 and (ack - pendingVolume.id) % 4095 <= 2047 then pendingVolume = nil end
+        end
         if labelsChanged then updateLabels() end
+        updateVolume()
         updateArtwork()
     end
 
@@ -447,12 +576,24 @@ function ns.CreateCard()
             pendingPlayback = nil
             updatePlaybackControl()
         end
+        if pendingVolume and now >= pendingVolume.expires then
+            pendingVolume = nil
+            updateVolume()
+        end
+        if previewVolume ~= nil then
+            if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+                endVolumeDrag()
+            else
+                previewVolume = readVolumePointer() or previewVolume
+                updateVolume()
+            end
+        end
         local hovered = self:IsMouseOver()
         if wasHovered and not hovered then leaveDeadline = now + CLOSE_DELAY end
         wasHovered = hovered
 
         if not self.moving then
-            local open = (hovered or now < leaveDeadline) and 1 or 0
+            local open = (hovered or previewVolume ~= nil or now < leaveDeadline) and 1 or 0
             openness = noMotion and open or approach(openness, open, elapsed / HOVER_SECONDS)
             local reveal = openness * openness * (3 - 2 * openness)
             local width = COMPACT_WIDTH + (EXPANDED_WIDTH - COMPACT_WIDTH) * reveal
@@ -473,6 +614,8 @@ function ns.CreateCard()
                 previous:EnableMouse(clickable)
                 playPause:EnableMouse(clickable)
                 nextTrack:EnableMouse(clickable)
+                speaker:EnableMouse(clickable)
+                slider:EnableMouse(clickable)
                 lastReveal = reveal
             end
         end

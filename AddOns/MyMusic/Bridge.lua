@@ -6,12 +6,15 @@ local RETRY_DELAY = 0.015
 local REQUEST_DELAY = 0.23
 local PAUSE_DELAY = 0.22
 local SKIP_DELAY = 0.30
+local VOLUME_DELAY = 0.25
 local REPEAT_REQUEST_DELAY = 0.15
 local TIMEOUT = 36
 local PADDING = 6
-local CELL_COUNT = 12
+local LEGACY_CELL_COUNT = 12
+local CELL_COUNT = 15
+local VOLUME_ACTION = 4
 local markerLevels = { 0, 1 / 3, 2 / 3, 1 }
-local actions = { [1] = true, [2] = true, [3] = true }
+local commandDelays = { SKIP_DELAY, PAUSE_DELAY, SKIP_DELAY, VOLUME_DELAY }
 
 local pixels, frame, pending = {}, {}, {}
 local session, slot, nextCommandId = 0, 1, 0
@@ -35,8 +38,14 @@ local function paint()
     frame[11] = command and command.action or 0
 
     local sum = 0
-    for index = 1, CELL_COUNT - 1 do sum = sum + index * frame[index] end
-    frame[CELL_COUNT] = sum % 64
+    for index = 1, LEGACY_CELL_COUNT - 1 do sum = sum + index * frame[index] end
+    frame[LEGACY_CELL_COUNT] = sum % 64
+
+    -- Older helpers read the original cells. The extension advertises volume
+    -- support and supplies a percentage for a volume command.
+    local volume = command and command.volume or 0
+    frame[13], frame[14] = 42 + math.floor(volume / 64), volume % 64
+    frame[15] = (37 + frame[12] + 13 * frame[13] + 17 * frame[14]) % 64
     for index = 1, CELL_COUNT do
         local value = frame[index]
         pixels[index]:SetColorTexture(markerLevels[math.floor(value / 16) + 1],
@@ -146,11 +155,12 @@ beginRequest = function()
     local command = pending[1]
     local delay = REQUEST_DELAY
     if command then
-        delay = command.requested and REPEAT_REQUEST_DELAY or (command.action == 2 and PAUSE_DELAY or SKIP_DELAY)
+        delay = command.requested and REPEAT_REQUEST_DELAY or commandDelays[command.action]
         command.requested = true
     end
+    local commandId = command and command.id or 0
     schedule(delay, function()
-        inbox:Read(slot, session, completeRequest)
+        inbox:Read(slot, session, completeRequest, commandId)
     end)
 end
 
@@ -162,19 +172,25 @@ local function cancelRequest()
     end
 end
 
-function ns.Request(action)
-    if not bridgeVisible or not actions[action] or not lastPacket or not lastPacket.ready or exhausted
+function ns.Request(action, volume)
+    if not bridgeVisible or not commandDelays[action] or not lastPacket or not lastPacket.ready or exhausted
         or (action == 1 and not lastPacket.canPrevious) or (action == 2 and not lastPacket.canPlayPause)
         or (action == 3 and not lastPacket.canNext) or #pending >= 6 then return end
+    if action == VOLUME_ACTION and (lastPacket.volume == nil or type(volume) ~= "number"
+        or volume < 0 or volume > 100 or volume ~= math.floor(volume)) then return end
     if #pending == 0 then
         -- An idle read may already have been written. Use a fresh slot for the click.
         cancelRequest()
         if exhausted then return end
     end
     nextCommandId = nextCommandId % 4095 + 1
-    pending[#pending + 1] = { id = nextCommandId, action = action }
+    pending[#pending + 1] = { id = nextCommandId, action = action, volume = action == VOLUME_ACTION and volume or nil }
     if #pending == 1 then beginRequest() else paint() end
     return nextCommandId
+end
+
+function ns.RequestVolume(percent)
+    return ns.Request(VOLUME_ACTION, percent)
 end
 
 local function setBridgeVisible(visible, delay)

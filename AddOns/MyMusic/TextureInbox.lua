@@ -20,13 +20,23 @@ end
 
 local function packetFrom(stateCode, timeCode, job)
     local state = stateCode % 4
-    if state > 2 then return end
+    local ack = math.floor(stateCode / 64)
+    local volume
+    if state == 3 then
+        volume = math.floor(stateCode / 128)
+        if volume > 100 then return end
+        -- This slot belongs to one request, so the acknowledgement bit
+        -- confirms that request's ID without taking space from the percentage.
+        ack = ack % 2 == 1 and job.commandId or 0
+        state = 1
+    end
     local code = math.floor(timeCode / 512)
     local length = code <= 420 and code or math.floor(420 * math.exp((code - 420) * 0.06) + 0.5)
     return {
         ready = state == 1,
         state = state,
-        ack = math.floor(stateCode / 64),
+        ack = ack,
+        volume = volume,
         playing = math.floor(stateCode / 4) % 2 == 1,
         canPrevious = math.floor(stateCode / 8) % 2 == 1,
         canPlayPause = math.floor(stateCode / 16) % 2 == 1,
@@ -101,10 +111,10 @@ function ns.CreateTextureInbox()
         if stateCode and timeCode then finish(packetFrom(stateCode, timeCode, job)) end
     end
 
-    function inbox:Read(slot, nonce, done)
+    function inbox:Read(slot, nonce, done, commandId)
         self:Cancel()
         local suffix = ("%04d.tga"):format(slot)
-        job = { nonce = nonce, suffix = suffix, path = directory .. "title" .. suffix,
+        job = { nonce = nonce, suffix = suffix, path = directory .. "title" .. suffix, commandId = commandId or 0,
             deadline = GetTime() + LOAD_TIMEOUT, phase = "reset", done = done }
         host:SetScript("OnUpdate", update)
     end

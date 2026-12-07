@@ -1,6 +1,6 @@
 # Tavern Stereo
 
-See what’s playing in Spotify Desktop and pause or skip from a movable card inside World of Warcraft: Forever.
+See what’s playing in Spotify Desktop and control playback and volume from a movable card inside World of Warcraft: Forever.
 
 ## Install on Windows
 
@@ -12,7 +12,7 @@ The CurseForge download contains the addon. If you installed it first, run the s
 
 ## In WoW
 
-- Start a track in Spotify Desktop. Hover over the card for the artist, progress, and playback buttons. Drag the card by its header to move it.
+- Start a track in Spotify Desktop. Hover over the card for the artist, progress, and playback buttons. Use the slider and speaker button to adjust or mute Spotify’s local audio. Drag the card by its header to move it.
 - Left-click the minimap icon to show or hide the card. Right-click for settings or drag the icon to move it around the minimap.
 - In settings, show or hide the card or minimap icon, lock the card in place, or reset its position. `/tavernstereo settings` opens the same panel if the icon is hidden.
 - If an addon such as OpenMap groups your minimap buttons, look for Tavern Stereo in its button tray.
