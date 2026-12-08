@@ -1,5 +1,15 @@
 local _, ns = ...
 
+BINDING_HEADER_TAVERNSTEREO = "Tavern Stereo"
+BINDING_NAME_TAVERNSTEREO_PLAYPAUSE = "Play / pause Spotify"
+BINDING_NAME_TAVERNSTEREO_PREVIOUS = "Previous track"
+BINDING_NAME_TAVERNSTEREO_NEXT = "Next track"
+BINDING_NAME_TAVERNSTEREO_MUTE = "Mute / unmute Spotify"
+
+function TavernStereo_RunBinding(action)
+    if ns.RunBinding then ns.RunBinding(action) end
+end
+
 local function createMinimapButton(card, db)
     local minimap = Minimap
     if not minimap then return end
@@ -100,42 +110,170 @@ end
 function ns.CreateSettings(card, db)
     local minimap = createMinimapButton(card, db)
     local panel = CreateFrame("Frame")
-    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
-    title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText("Tavern Stereo")
+    local function label(caption, font, x, y)
+        local text = panel:CreateFontString(nil, "ARTWORK", font)
+        text:SetPoint("TOPLEFT", x, y)
+        text:SetText(caption)
+        return text
+    end
+    label("Tavern Stereo", "GameFontNormalHuge", 16, -14)
 
-    local function checkbox(label, y, apply)
-        local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-        box:SetPoint("TOPLEFT", 14, y)
+    local function checkbox(caption, x, y, apply, radio)
+        local template = radio and "UIRadioButtonTemplate" or "UICheckButtonTemplate"
+        local box = CreateFrame("CheckButton", nil, panel, template)
+        box:SetPoint("TOPLEFT", x, y)
         local text = box:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         text:SetPoint("LEFT", box, "RIGHT", 2, 0)
-        text:SetText(label)
+        text:SetText(caption)
         box:SetHitRectInsets(0, -text:GetStringWidth() - 4, 0, 0)
         box:SetScript("OnClick", function(self) apply(self:GetChecked() == true) end)
         return box
     end
 
-    local showCard = checkbox("Show music card", -54, function(checked) card:SetCardVisible(checked) end)
-    local showMinimap = checkbox("Show minimap icon", -86, function(checked)
+    local showCard = checkbox("Show music card", 14, -48, function(checked) card:SetCardVisible(checked) end)
+    local showMinimap = checkbox("Show minimap icon", 200, -48, function(checked)
         db.hideMinimap = not checked
         if minimap then minimap:SetShown(checked) end
     end)
-    local lock = checkbox("Lock card position", -118, function(checked) db.locked = checked end)
+    local lock = checkbox("Lock card position", 14, -79, function(checked)
+        db.locked = checked
+        card:ApplyDisplaySettings()
+    end)
+    local refresh
+
+    label("Card size", "GameFontNormal", 18, -126)
+    local sizeButtons = {}
+    for index, caption in ipairs({ "Small", "Standard", "Large" }) do
+        local size = caption:lower()
+        sizeButtons[size] = checkbox(caption, 100 + (index - 1) * 88, -125, function()
+            db.cardSize = size
+            card:ApplyDisplaySettings()
+            refresh()
+        end, true)
+    end
+    local preview = ns.CreateSizePreview(panel)
+    if ns.BindSkinFrame then ns.BindSkinFrame(preview) end
+    if ns.GetSkinOptions then
+        label("Card skin", "GameFontNormal", 18, -155)
+        local skins = CreateFrame("DropdownButton", "TavernStereoSkinDropdown", panel, "WowStyle1DropdownTemplate")
+        skins:SetPoint("TOPLEFT", 100, -148)
+        skins:SetWidth(252)
+        local function selected(id) return id == ns.GetSelectedSkin() end
+        local function choose(id) ns.SelectSkin(id) end
+        skins:SetupMenu(function(_, menu)
+            for _, option in ipairs(ns.GetSkinOptions()) do
+                menu:CreateRadio(option.name, selected, choose, option.id)
+            end
+        end)
+        skins:SetTooltip(function(tooltip)
+            GameTooltip_SetTitle(tooltip, "Card skin")
+            GameTooltip_AddNormalLine(tooltip, "Styles work on their own. When a supported UI shares its settings, its skin uses those colors or media.", true)
+        end)
+        function ns.RefreshSkinSettings()
+            local active = ns.GetSelectedSkin()
+            for _, option in ipairs(ns.GetSkinOptions()) do
+                if option.id == active then
+                    local name = option.name
+                    if db.skin and active ~= db.skin then name = name .. " (saved skin missing)" end
+                    skins:OverrideText(name)
+                    break
+                end
+            end
+            if skins:IsMenuOpen() then skins:GenerateMenu() end
+        end
+        ns.RefreshSkinSettings()
+    end
+    -- Anchor a fixed parent so the scaled preview retains the same origin.
+    local previewAnchor = CreateFrame("Frame", nil, panel)
+    previewAnchor:SetSize(1, 1)
+    previewAnchor:SetPoint("TOPLEFT", 18, -181)
+    preview:SetPoint("TOPLEFT", previewAnchor)
+
+    local expanded = checkbox("Keep playback controls open", 14, -252, function(checked)
+        db.alwaysExpanded = checked
+        card:ApplyDisplaySettings()
+    end)
+    local combat = checkbox("Hide playback controls in combat", 14, -282, function(checked)
+        db.compactInCombat = checked
+        card:ApplyDisplaySettings()
+    end)
+
+    label("Boss encounters", "GameFontNormal", 18, -322)
+    local boss = checkbox("Lower Spotify volume during boss fights", 14, -338, function(checked)
+        db.bossVolumeEnabled = checked
+        refresh()
+        ns.BossSettingsChanged()
+    end)
+    local levelLabel = label("", "GameFontHighlight", 38, -381)
+    local slider = CreateFrame("Slider", nil, panel, "OptionsSliderTemplate")
+    slider:SetPoint("TOPLEFT", 161, -377)
+    slider:SetSize(195, 20)
+    slider:SetMinMaxValues(0, 100)
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    -- This label includes the current value and unit.
+    if slider.Low then slider.Low:SetText("") end
+    if slider.High then slider.High:SetText("") end
+    if slider.Text then slider.Text:SetText("") end
+
+    local refreshing, dragging, pendingLevel
+    local function finishVolume()
+        dragging = false
+        local level = pendingLevel
+        pendingLevel = nil
+        if level ~= nil and level ~= (tonumber(db.bossVolume) or 25) then
+            db.bossVolume = level
+            ns.BossSettingsChanged()
+        end
+    end
+    slider:SetScript("OnMouseDown", function() dragging = true end)
+    slider:SetScript("OnMouseUp", finishVolume)
+    panel:SetScript("OnHide", finishVolume)
+    slider:SetScript("OnValueChanged", function(_, value)
+        local level = math.floor(value + 0.5)
+        levelLabel:SetText("Volume cap: " .. level .. "%")
+        if refreshing or not db.bossVolumeEnabled then return end
+        pendingLevel = level
+        if not dragging then finishVolume() end
+    end)
+
+    label("Set playback shortcuts in Key Bindings > AddOns > Tavern Stereo.",
+        "GameFontHighlightSmall", 18, -414)
+
     local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    reset:SetPoint("TOPLEFT", 16, -162)
+    reset:SetPoint("TOPLEFT", 200, -83)
     reset:SetSize(150, 24)
     reset:SetText("Reset Card Position")
     reset:SetScript("OnClick", function() card:ResetCardPosition() end)
 
-    local function refresh()
+    refresh = function()
         showCard:SetChecked(card:IsShown())
         showMinimap:SetChecked(db.hideMinimap ~= true)
         lock:SetChecked(db.locked == true)
+        local size = sizeButtons[db.cardSize] and db.cardSize or "standard"
+        for name, button in pairs(sizeButtons) do button:SetChecked(name == size) end
+        preview:SetScale(ns.CardScale(size))
+        expanded:SetChecked(db.alwaysExpanded == true)
+        combat:SetChecked(db.compactInCombat == true)
+        local enabled = db.bossVolumeEnabled == true
+        boss:SetChecked(enabled)
+        local level = pendingLevel or tonumber(db.bossVolume) or 25
+        level = math.max(0, math.min(100, math.floor(level + 0.5)))
+        refreshing = true
+        slider:SetValue(level)
+        refreshing = false
+        slider:SetEnabled(enabled)
+        slider:SetAlpha(enabled and 1 or 0.5)
+        levelLabel:SetText("Volume cap: " .. level .. "%")
+        levelLabel:SetAlpha(enabled and 1 or 0.5)
     end
 
-    panel:SetScript("OnShow", refresh)
-    card:HookScript("OnShow", refresh)
-    card:HookScript("OnHide", refresh)
+    panel:SetScript("OnShow", function()
+        if ns.RefreshUISkins then ns.RefreshUISkins() end
+        refresh()
+    end)
+    card:HookScript("OnShow", function() showCard:SetChecked(true) end)
+    card:HookScript("OnHide", function() showCard:SetChecked(false) end)
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Tavern Stereo")
     Settings.RegisterAddOnCategory(category)
     function ns.OpenSettings()

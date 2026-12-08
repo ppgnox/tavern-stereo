@@ -2,10 +2,19 @@
 ## Interface: 16001
 ## Title: Tavern Stereo
 ## Notes: See what's playing on Spotify Desktop and control it from inside WoW.
-## Version: 0.1.8
+## Version: 0.1.19
+## OptionalDeps: ElvUI, EllesmereUI, SpartanUI, ConsolePort, GW2_UI, LuckyoneUI, OneForAll
 ## SavedVariables: MyMusicDB
 
+Skins.lua
+Skins\Ellesmere.lua
+Skins\Spartan.lua
+Skins\ConsolePort.lua
+Skins\GW2.lua
+Skins\Luckyone.lua
 TextureInbox.lua
+BossVolume.lua
 Bridge.lua
 Card.lua
 Settings.lua
+OneForAll.lua

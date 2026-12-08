@@ -1,0 +1,14 @@
+<Bindings>
+    <Binding name="TAVERNSTEREO_PLAYPAUSE" header="TAVERNSTEREO" category="ADDONS">
+        TavernStereo_RunBinding("playpause")
+    </Binding>
+    <Binding name="TAVERNSTEREO_PREVIOUS" category="ADDONS">
+        TavernStereo_RunBinding("previous")
+    </Binding>
+    <Binding name="TAVERNSTEREO_NEXT" category="ADDONS">
+        TavernStereo_RunBinding("next")
+    </Binding>
+    <Binding name="TAVERNSTEREO_MUTE" category="ADDONS">
+        TavernStereo_RunBinding("mute")
+    </Binding>
+</Bindings>
