@@ -77,7 +77,39 @@ local function paintDigit(index, digit)
     pixels[index]:SetColorTexture(shade, shade, shade, 1)
 end
 
+local alignedFor = {}
+
+local function alignStrip()
+    local width, height = GetPhysicalScreenSize()
+    if not width or not height or width <= 0 or height <= 0 then return end
+    local uiWidth, uiHeight = UIParent:GetWidth(), UIParent:GetHeight()
+    alignedFor[1], alignedFor[2], alignedFor[3], alignedFor[4] = width, height, uiWidth, uiHeight
+    local x = uiWidth / width
+    local y = uiHeight / height
+    for index = 1, PIXEL_COUNT do
+        local pixel = pixels[index]
+        local column = (index - 1) % MARK_WIDTH
+        local row = math.floor((index - 1) / MARK_WIDTH)
+        pixel:ClearAllPoints()
+        pixel:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", column * x, (MARK_HEIGHT - 1 - row) * y)
+        pixel:SetSize(x, y)
+    end
+end
+
+-- UI packs can rescale UIParent without UI_SCALE_CHANGED: ElvUI sets its own
+-- scale (0.53 at 1440p, under WoW's 0.64 floor) right after WoW's handler runs.
+-- A mark sized for the old scale draws at 0.83x and the helper cannot read it,
+-- so every paint re-fits the mark when the UI or screen size has moved.
+local function keepStripAligned()
+    local width, height = GetPhysicalScreenSize()
+    if width ~= alignedFor[1] or height ~= alignedFor[2]
+        or UIParent:GetWidth() ~= alignedFor[3] or UIParent:GetHeight() ~= alignedFor[4] then
+        alignStrip()
+    end
+end
+
 local function paint()
+    keepStripAligned()
     local command = pending[1]
     frame[1], frame[2] = 52, 7
     putNumber(3, session, 4)
@@ -113,21 +145,6 @@ local function paint()
         paintDigit(first, math.floor(value / 16))
         paintDigit(first + 1, math.floor(value / 4) % 4)
         paintDigit(first + 2, value % 4)
-    end
-end
-
-local function alignStrip()
-    local width, height = GetPhysicalScreenSize()
-    if not width or not height or width <= 0 or height <= 0 then return end
-    local x = UIParent:GetWidth() / width
-    local y = UIParent:GetHeight() / height
-    for index = 1, PIXEL_COUNT do
-        local pixel = pixels[index]
-        local column = (index - 1) % MARK_WIDTH
-        local row = math.floor((index - 1) / MARK_WIDTH)
-        pixel:ClearAllPoints()
-        pixel:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", column * x, (MARK_HEIGHT - 1 - row) * y)
-        pixel:SetSize(x, y)
     end
 end
 
