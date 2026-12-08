@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
 local root = "Interface\\AddOns\\" .. addonName .. "\\"
-local directory = root .. "Live\\"
+local directory = "Interface\\AddOns\\TavernStereoData\\"
 local sentinel = root .. "Media\\InboxSentinel.tga"
 local SENTINEL_SIZE = 8
 -- Setup writes this texture; its size says which helper it installed.

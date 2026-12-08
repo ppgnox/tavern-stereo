@@ -27,8 +27,9 @@ local TRACK_END_DELAYS = { 0.9, 2, 4 }
 local WHOLE_SECOND_END_MARGIN = 0.3
 local MANUAL_RETRY_SLOTS = 32
 -- Helpers before 0.1.16 read a colored strip this addon no longer paints.
--- Setup's marker level 1 means a helper that reads the corner mark.
-local REQUIRED_HELPER_LEVEL = 1
+-- Setup's marker level 1 means a helper that reads the corner mark; level 3
+-- means setup keeps its data in AddOns\TavernStereoData, which this addon reads.
+local REQUIRED_HELPER_LEVEL = 3
 local MAX_SESSION_ID = 16383
 local RECENT_SESSIONS = 32
 local LEGACY_CELL_COUNT = 12
