@@ -152,6 +152,12 @@ function ns.CreateSettings(card, db)
         end, true)
     end
     local preview = ns.CreateSizePreview(panel)
+    -- Anchor a fixed parent so the scaled preview retains the same origin.
+    -- Place it before the skin is applied so its text has a laid-out width.
+    local previewAnchor = CreateFrame("Frame", nil, panel)
+    previewAnchor:SetSize(1, 1)
+    previewAnchor:SetPoint("TOPLEFT", 18, -181)
+    preview:SetPoint("TOPLEFT", previewAnchor)
     if ns.BindSkinFrame then ns.BindSkinFrame(preview) end
     if ns.GetSkinOptions then
         label("Card skin", "GameFontNormal", 18, -155)
@@ -183,12 +189,6 @@ function ns.CreateSettings(card, db)
         end
         ns.RefreshSkinSettings()
     end
-    -- Anchor a fixed parent so the scaled preview retains the same origin.
-    local previewAnchor = CreateFrame("Frame", nil, panel)
-    previewAnchor:SetSize(1, 1)
-    previewAnchor:SetPoint("TOPLEFT", 18, -181)
-    preview:SetPoint("TOPLEFT", previewAnchor)
-
     local expanded = checkbox("Keep playback controls open", 14, -252, function(checked)
         db.alwaysExpanded = checked
         card:ApplyDisplaySettings()

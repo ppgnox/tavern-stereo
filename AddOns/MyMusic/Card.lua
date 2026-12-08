@@ -279,11 +279,20 @@ function ns.CreateSizePreview(parent)
     preview:SetSize(COMPACT_WIDTH, COMPACT_HEIGHT)
     local background = addBackground(preview)
     local title, bars, applyHeader = createHeaderArtwork(preview)
-    title:SetText("A Night at the Tavern")
+    -- After a cold start WoW can leave this title blank: its width comes from
+    -- two anchors, and text set before the panel is laid out may not redraw.
+    -- Set it again whenever the preview is shown or restyled.
+    local function showTitle()
+        title:SetText("")
+        title:SetText("A Night at the Tavern")
+    end
+    showTitle()
+    preview:SetScript("OnShow", showTitle)
     for index, bar in ipairs(bars) do bar:SetHeight(playbackBarHeight(index, 0, 1, true)) end
     function preview:ApplySkin(theme)
         background(theme)
         applyHeader(theme or TAVERN)
+        showTitle()
     end
     return preview
 end
