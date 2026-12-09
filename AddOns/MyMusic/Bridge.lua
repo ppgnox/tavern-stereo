@@ -21,6 +21,12 @@ local STARTUP_RETRY_DELAYS = { 0.35, 2, 5.5, 12 }
 -- to a second early, and Spotify can report the finished track for a moment.
 -- Look again soon, a bounded number of times, then return to the normal pace.
 local TRACK_END_DELAYS = { 0.9, 2, 4 }
+-- Spotify can reset its timeline a moment before it replaces the title and
+-- artist, so the first packet of a track that started by itself can still carry
+-- the previous title. Look once more soon after, then return to the normal pace.
+-- A skip from the card needs no second look: the helper waits for the new title.
+local TRACK_START_DELAY = 2
+local TRACK_START_WINDOW = 3
 -- Whole-second timing can also run up to a second late. Reading this long after
 -- the reported end finds the next track on the first look more often, which saves
 -- a texture slot. The older format reports fractions and keeps the short margin.
@@ -260,12 +266,15 @@ local function completeRequest(packet)
     if exhausted or not bridgeActive then return end
 
     local now = GetTime()
-    local verifyPause
+    local verifyPause, trackStarted
     if packet then
+        local previous, command = lastPacket, pending[1]
         verifyPause = applyPacket(packet, now)
         if not (packet.playing and packet.length > 0 and packet.position >= packet.length) then
             trackEndChecks = 0
         end
+        trackStarted = previous and previous.ready and packet.ready and packet.position < TRACK_START_WINDOW
+            and packet.position < previous.position and not (command and packet.ack == command.id)
     else
         misses = math.min(misses + 1, #OFFLINE_DELAYS)
         expireConnection(now)
@@ -314,6 +323,7 @@ local function completeRequest(packet)
         if remaining > 0 then
             delay = math.max(0.45, math.min(NORMAL_DELAY,
                 remaining + (packet.preciseTiming and WHOLE_SECOND_END_MARGIN or 0.12)))
+            if trackStarted then delay = math.min(delay, TRACK_START_DELAY) end
         elseif trackEndChecks < #TRACK_END_DELAYS then
             trackEndChecks = trackEndChecks + 1
             delay = TRACK_END_DELAYS[trackEndChecks]

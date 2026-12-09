@@ -2,7 +2,7 @@
 ## Interface: 16001
 ## Title: Tavern Stereo
 ## Notes: See what's playing on Spotify Desktop and control it from inside WoW.
-## Version: 0.1.23
+## Version: 0.1.24
 ## OptionalDeps: ElvUI, EllesmereUI, SpartanUI, ConsolePort, GW2_UI, LuckyoneUI, OneForAll
 ## SavedVariables: MyMusicDB
 
